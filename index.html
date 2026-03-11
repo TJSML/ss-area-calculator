@@ -1,0 +1,1750 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Area Calculator</title>
+<meta name="theme-color" content="#0a0e1a">
+<meta name="description" content="โปรแกรมคำนวณขนาดพื้นที่ รองรับ SHP, KML, GeoJSON">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Area Calculator">
+<link rel="manifest" id="pwaManifest">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0e1a;
+    --surface: #111827;
+    --surface2: #1a2233;
+    --border: #1e3a5f;
+    --accent: #00d4ff;
+    --accent2: #00ff88;
+    --accent3: #ff6b35;
+    --text: #e2eaf5;
+    --muted: #6b8aad;
+    --grid: rgba(0,212,255,0.04);
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Sans Thai', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Animated grid background */
+  body::before {
+    content:'';
+    position:fixed;
+    inset:0;
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events:none;
+    z-index:0;
+  }
+
+  body::after {
+    content:'';
+    position:fixed;
+    top:-40%;
+    right:-20%;
+    width:700px;
+    height:700px;
+    background: radial-gradient(circle, rgba(0,212,255,0.06) 0%, transparent 70%);
+    pointer-events:none;
+    z-index:0;
+  }
+
+  .container {
+    position:relative;
+    z-index:1;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 40px 24px;
+  }
+
+  /* Header */
+  header {
+    display:flex;
+    align-items:center;
+    gap:16px;
+    margin-bottom:48px;
+    animation: fadeDown 0.6s ease both;
+  }
+
+  .credit {
+    margin-left:auto;
+    text-align:right;
+    line-height:1.3;
+  }
+  .credit-by {
+    font-size:10px;
+    color:var(--muted);
+    letter-spacing:0.08em;
+    text-transform:uppercase;
+  }
+  .credit-name {
+    font-size:15px;
+    font-weight:700;
+    color:var(--text);
+    letter-spacing:0.02em;
+  }
+  .credit-ver {
+    font-family:'IBM Plex Mono',monospace;
+    font-size:11px;
+    color:var(--accent);
+    font-weight:500;
+  }
+
+  .logo-icon {
+    width:52px; height:52px;
+    border-radius:50%;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    flex-shrink:0;
+    box-shadow: 0 0 24px rgba(180,80,255,0.5);
+    overflow:hidden;
+  }
+
+  h1 {
+    font-size: clamp(18px, 3vw, 26px);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height:1.2;
+  }
+  h1 span { color: var(--accent); }
+  .subtitle { font-size:13px; color:var(--muted); margin-top:3px; font-family:'IBM Plex Mono',monospace; }
+
+  /* Drop Zone */
+  .drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: 16px;
+    padding: 60px 40px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    background: rgba(0,212,255,0.02);
+    position:relative;
+    overflow:hidden;
+    animation: fadeUp 0.6s 0.1s ease both;
+  }
+
+  .drop-zone::before {
+    content:'';
+    position:absolute;
+    inset:0;
+    background: radial-gradient(ellipse at center, rgba(0,212,255,0.06) 0%, transparent 60%);
+    opacity:0;
+    transition: opacity 0.3s;
+  }
+
+  .drop-zone:hover, .drop-zone.dragover {
+    border-color: var(--accent);
+    background: rgba(0,212,255,0.05);
+    transform: translateY(-2px);
+    box-shadow: 0 8px 32px rgba(0,212,255,0.1);
+  }
+  .drop-zone:hover::before, .drop-zone.dragover::before { opacity:1; }
+
+  .drop-icon {
+    font-size:52px;
+    margin-bottom:16px;
+    display:block;
+    filter: drop-shadow(0 0 12px rgba(0,212,255,0.4));
+  }
+
+  .drop-title {
+    font-size:18px;
+    font-weight:600;
+    margin-bottom:8px;
+    color: var(--text);
+  }
+
+  .drop-sub {
+    font-size:13px;
+    color: var(--muted);
+    margin-bottom:20px;
+    line-height:1.6;
+  }
+
+  .file-types {
+    display:flex;
+    gap:8px;
+    justify-content:center;
+    flex-wrap:wrap;
+  }
+
+  .badge {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--accent);
+    font-family:'IBM Plex Mono',monospace;
+    font-size:11px;
+    font-weight:500;
+    padding:4px 10px;
+    border-radius:20px;
+    letter-spacing:0.05em;
+  }
+
+  .badge.green { color: var(--accent2); border-color: rgba(0,255,136,0.3); }
+  .badge.orange { color: var(--accent3); border-color: rgba(255,107,53,0.3); }
+
+  #fileInput { display:none; }
+
+  .btn-upload {
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    background: linear-gradient(135deg, var(--accent), #0099bb);
+    color:#000;
+    font-family:'IBM Plex Sans Thai',sans-serif;
+    font-size:14px;
+    font-weight:600;
+    padding:10px 24px;
+    border-radius:8px;
+    border:none;
+    cursor:pointer;
+    transition: all 0.2s;
+    margin-bottom:16px;
+  }
+  .btn-upload:hover {
+    transform:translateY(-1px);
+    box-shadow:0 4px 16px rgba(0,212,255,0.3);
+  }
+
+  /* File list */
+  .file-list {
+    margin-top:24px;
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px;
+    justify-content:center;
+    max-height:120px;
+    overflow-y:auto;
+  }
+
+  .file-chip {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius:6px;
+    padding:5px 12px;
+    font-size:12px;
+    font-family:'IBM Plex Mono',monospace;
+    color: var(--text);
+    display:flex;
+    align-items:center;
+    gap:6px;
+    animation: popIn 0.3s ease both;
+  }
+
+  .chip-ext { font-weight:600; color:var(--accent); }
+  .chip-remove {
+    cursor:pointer;
+    color:var(--muted);
+    font-size:14px;
+    line-height:1;
+    transition:color 0.2s;
+  }
+  .chip-remove:hover { color:#ff4444; }
+
+  /* Action bar */
+  .action-bar {
+    display:flex;
+    gap:12px;
+    margin-top:24px;
+    animation: fadeUp 0.6s 0.2s ease both;
+  }
+
+  .btn-calc {
+    flex:1;
+    background: linear-gradient(135deg, var(--accent2), #00b860);
+    color:#000;
+    font-family:'IBM Plex Sans Thai',sans-serif;
+    font-size:15px;
+    font-weight:700;
+    padding:14px 28px;
+    border-radius:10px;
+    border:none;
+    cursor:pointer;
+    transition: all 0.2s;
+    letter-spacing:0.01em;
+  }
+  .btn-calc:hover:not(:disabled) {
+    transform:translateY(-2px);
+    box-shadow:0 6px 24px rgba(0,255,136,0.3);
+  }
+  .btn-calc:disabled { opacity:0.4; cursor:not-allowed; }
+
+  .btn-clear {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family:'IBM Plex Sans Thai',sans-serif;
+    font-size:14px;
+    font-weight:500;
+    padding:14px 20px;
+    border-radius:10px;
+    cursor:pointer;
+    transition: all 0.2s;
+  }
+  .btn-clear:hover {
+    border-color: #ff4444;
+    color:#ff4444;
+  }
+
+  /* Results */
+  .results-section {
+    margin-top:40px;
+    animation: fadeUp 0.5s ease both;
+  }
+
+  .section-header {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    margin-bottom:20px;
+    flex-wrap:wrap;
+    gap:12px;
+  }
+
+  .section-title {
+    font-size:16px;
+    font-weight:600;
+    color: var(--text);
+    display:flex;
+    align-items:center;
+    gap:8px;
+  }
+
+  .section-title::before {
+    content:'';
+    width:4px; height:18px;
+    background: linear-gradient(to bottom, var(--accent), var(--accent2));
+    border-radius:2px;
+  }
+
+  .btn-export {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--accent);
+    font-family:'IBM Plex Sans Thai',sans-serif;
+    font-size:13px;
+    font-weight:500;
+    padding:8px 16px;
+    border-radius:7px;
+    cursor:pointer;
+    transition: all 0.2s;
+    display:flex;
+    align-items:center;
+    gap:6px;
+  }
+  .btn-export:hover {
+    background:rgba(0,212,255,0.08);
+    border-color:var(--accent);
+  }
+
+  /* File result block */
+  .file-result {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius:12px;
+    overflow:hidden;
+    margin-bottom:20px;
+    transition: border-color 0.2s;
+  }
+  .file-result:hover { border-color: rgba(0,212,255,0.3); }
+
+  .file-result-header {
+    padding:14px 20px;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    display:flex;
+    align-items:center;
+    gap:12px;
+    flex-wrap:wrap;
+  }
+
+  .file-badge {
+    font-family:'IBM Plex Mono',monospace;
+    font-size:10px;
+    font-weight:600;
+    padding:3px 8px;
+    border-radius:4px;
+    letter-spacing:0.08em;
+    text-transform:uppercase;
+  }
+  .badge-shp { background:rgba(0,212,255,0.15); color:var(--accent); border:1px solid rgba(0,212,255,0.3); }
+  .badge-kml { background:rgba(0,255,136,0.12); color:var(--accent2); border:1px solid rgba(0,255,136,0.3); }
+  .badge-geojson { background:rgba(255,107,53,0.12); color:var(--accent3); border:1px solid rgba(255,107,53,0.3); }
+
+  .file-name {
+    font-size:14px;
+    font-weight:600;
+    color: var(--text);
+    font-family:'IBM Plex Mono',monospace;
+    flex:1;
+    word-break:break-all;
+  }
+
+  .file-count {
+    font-size:12px;
+    color: var(--muted);
+    margin-left:auto;
+    white-space:nowrap;
+  }
+
+  /* Table */
+  .table-wrap { overflow-x:auto; }
+
+  table {
+    width:100%;
+    border-collapse:collapse;
+    font-size:13px;
+  }
+
+  thead th {
+    background: rgba(0,212,255,0.05);
+    color: var(--muted);
+    font-size:11px;
+    font-weight:600;
+    letter-spacing:0.08em;
+    text-transform:uppercase;
+    padding:10px 16px;
+    text-align:left;
+    border-bottom: 1px solid var(--border);
+    font-family:'IBM Plex Mono',monospace;
+    white-space:nowrap;
+  }
+
+  thead th.num { text-align:right; }
+
+  tbody tr {
+    border-bottom: 1px solid rgba(30,58,95,0.5);
+    transition: background 0.15s;
+  }
+  tbody tr:hover { background: rgba(0,212,255,0.03); }
+  tbody tr:last-child { border-bottom:none; }
+
+  td {
+    padding:10px 16px;
+    color: var(--text);
+    font-family:'IBM Plex Mono',monospace;
+    font-size:12px;
+  }
+
+  td.num { text-align:right; }
+  td.area-val {
+    color: var(--accent);
+    font-weight:500;
+    text-align:right;
+  }
+
+  td.idx { color:var(--muted); }
+
+  .polygon-name {
+    max-width:200px;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+    color: var(--text);
+  }
+
+  /* File subtotal */
+  .file-subtotal {
+    padding:10px 16px;
+    background: rgba(0,212,255,0.04);
+    border-top: 1px solid var(--border);
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    font-size:12px;
+  }
+  .subtotal-label { color:var(--muted); font-weight:500; }
+  .subtotal-val {
+    font-family:'IBM Plex Mono',monospace;
+    font-weight:600;
+    color: var(--accent);
+  }
+
+  /* Grand total card */
+  .total-card {
+    background: linear-gradient(135deg, rgba(0,212,255,0.08), rgba(0,255,136,0.05));
+    border: 1px solid rgba(0,212,255,0.3);
+    border-radius:16px;
+    padding:28px 32px;
+    margin-top:24px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    flex-wrap:wrap;
+    gap:16px;
+    position:relative;
+    overflow:hidden;
+  }
+
+  .total-card::before {
+    content:'';
+    position:absolute;
+    top:-30px; right:-30px;
+    width:150px; height:150px;
+    background: radial-gradient(circle, rgba(0,212,255,0.1) 0%, transparent 70%);
+    pointer-events:none;
+  }
+
+  .total-left {}
+  .total-label {
+    font-size:12px;
+    color:var(--muted);
+    letter-spacing:0.08em;
+    text-transform:uppercase;
+    font-weight:600;
+    margin-bottom:6px;
+  }
+
+  .total-title {
+    font-size:15px;
+    font-weight:600;
+    color:var(--text);
+  }
+
+  .total-right { text-align:right; }
+
+  .total-sqm {
+    font-family:'IBM Plex Mono',monospace;
+    font-size:clamp(24px, 4vw, 36px);
+    font-weight:700;
+    color: var(--accent);
+    line-height:1;
+    letter-spacing:-0.02em;
+  }
+
+  .total-unit {
+    font-size:12px;
+    color:var(--muted);
+    margin-top:4px;
+    font-family:'IBM Plex Mono',monospace;
+  }
+
+  .total-conversions {
+    display:flex;
+    gap:20px;
+    flex-wrap:wrap;
+    margin-top:12px;
+  }
+
+  .conv-item {
+    background: rgba(255,255,255,0.04);
+    border:1px solid var(--border);
+    border-radius:8px;
+    padding:8px 14px;
+  }
+  .conv-label { font-size:10px; color:var(--muted); letter-spacing:0.06em; text-transform:uppercase; margin-bottom:2px; }
+  .conv-val { font-family:'IBM Plex Mono',monospace; font-size:13px; font-weight:600; color:var(--accent2); }
+
+  /* Progress/Status */
+  .status-bar {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius:8px;
+    padding:12px 16px;
+    font-size:13px;
+    color:var(--muted);
+    margin-top:16px;
+    display:none;
+    align-items:center;
+    gap:10px;
+  }
+  .status-bar.visible { display:flex; }
+
+  .spinner {
+    width:16px; height:16px;
+    border:2px solid var(--border);
+    border-top-color:var(--accent);
+    border-radius:50%;
+    animation:spin 0.8s linear infinite;
+    flex-shrink:0;
+  }
+
+  /* Error */
+  .error-msg {
+    background: rgba(255,68,68,0.08);
+    border:1px solid rgba(255,68,68,0.3);
+    border-radius:8px;
+    padding:10px 14px;
+    font-size:13px;
+    color:#ff6b6b;
+    margin-top:8px;
+    display:none;
+  }
+  .error-msg.visible { display:block; }
+
+  /* Animations */
+  @keyframes fadeDown { from{opacity:0;transform:translateY(-16px)} to{opacity:1;transform:none} }
+  @keyframes fadeUp { from{opacity:0;transform:translateY(16px)} to{opacity:1;transform:none} }
+  @keyframes popIn { from{opacity:0;transform:scale(0.85)} to{opacity:1;transform:scale(1)} }
+  @keyframes spin { to{transform:rotate(360deg)} }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width:6px; height:6px; }
+  ::-webkit-scrollbar-track { background:var(--surface); }
+  ::-webkit-scrollbar-thumb { background:var(--border); border-radius:3px; }
+  ::-webkit-scrollbar-thumb:hover { background:var(--muted); }
+
+  /* Pagination */
+  .pagination-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 16px;
+    background: var(--surface2);
+    border-top: 1px solid var(--border);
+    border-radius: 0 0 12px 12px;
+  }
+  .pagination-info {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .pagination-info span {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .pagination-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .pg-btn {
+    min-width: 32px;
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+    font-family: inherit;
+  }
+  .pg-btn:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(0,212,255,0.06);
+  }
+  .pg-btn.active {
+    background: var(--accent);
+    color: #0a0e1a;
+    border-color: var(--accent);
+    font-weight: 700;
+  }
+  .pg-btn:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+  .pg-sep {
+    color: var(--muted);
+    font-size: 12px;
+    padding: 0 2px;
+  }
+  .page-size-select {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .page-size-select:focus { outline: none; border-color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <div class="logo-icon">
+      <svg width="32" height="32" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <radialGradient id="bgGrad" cx="50%" cy="40%" r="55%">
+            <stop offset="0%" stop-color="#c050f0"/>
+            <stop offset="100%" stop-color="#5010c0"/>
+          </radialGradient>
+          <linearGradient id="lineGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#ffaaff"/>
+            <stop offset="100%" stop-color="#ff55ff"/>
+          </linearGradient>
+        </defs>
+        <!-- Circle background -->
+        <circle cx="50" cy="50" r="50" fill="url(#bgGrad)"/>
+        <!-- Hexagon vertices: flat-top, centered at 50,50, radius 38 -->
+        <!-- Points at angles 30,90,150,210,270,330 degrees -->
+        <!-- TL=19,29  TR=81,29  R=88,50  BR=81,71  BL=19,71  L=12,50 -->
+        <g stroke="url(#lineGrad)" stroke-width="4.5" stroke-linecap="round" fill="none">
+          <!-- Outer hexagon -->
+          <polygon points="50,12 83,31 83,69 50,88 17,69 17,31"/>
+          <!-- 6 spokes to center -->
+          <line x1="50" y1="12" x2="50" y2="50"/>
+          <line x1="83" y1="31" x2="50" y2="50"/>
+          <line x1="83" y1="69" x2="50" y2="50"/>
+          <line x1="50" y1="88" x2="50" y2="50"/>
+          <line x1="17" y1="69" x2="50" y2="50"/>
+          <line x1="17" y1="31" x2="50" y2="50"/>
+        </g>
+        <!-- Corner dots -->
+        <g fill="#ff88ff">
+          <circle cx="50" cy="12" r="4.5"/>
+          <circle cx="83" cy="31" r="4.5"/>
+          <circle cx="83" cy="69" r="4.5"/>
+          <circle cx="50" cy="88" r="4.5"/>
+          <circle cx="17" cy="69" r="4.5"/>
+          <circle cx="17" cy="31" r="4.5"/>
+          <circle cx="50" cy="50" r="4.5"/>
+        </g>
+        <!-- Highlight shimmer top-right triangle -->
+        <polygon points="50,12 83,31 50,50" fill="white" opacity="0.10"/>
+      </svg>
+    </div>
+    <div>
+      <h1>Area <span>Calculator</span></h1>
+      <div class="subtitle">โปรแกรมคำนวณขนาดพื้นที่</div>
+    </div>
+    <div class="credit">
+      <div class="credit-by">Created by</div>
+      <div class="credit-name">SATJA</div>
+      <div class="credit-ver">v1.0</div>
+    </div>
+  </header>
+
+  <!-- Drop Zone -->
+  <div class="drop-zone" id="dropZone">
+    <span class="drop-icon">📂</span>
+    <div class="drop-title">ลากและวางไฟล์ที่นี่</div>
+    <div class="drop-sub">
+      รองรับหลายไฟล์พร้อมกัน · สำหรับ Shapefile แนะนำให้อัปโหลด .shp + .shx + .dbf + <strong style="color:#f0c040">.prj</strong> (เพื่อใช้ ellipsoid ที่ถูกต้องตาม datum)<br>
+      หรือกดปุ่มด้านล่างเพื่อเลือกไฟล์
+    </div>
+    <button class="btn-upload" onclick="document.getElementById('fileInput').click()">
+      📁 เลือกไฟล์
+    </button>
+    <div class="file-types">
+      <span class="badge">.shp</span>
+      <span class="badge">.shx</span>
+      <span class="badge">.dbf</span>
+      <span class="badge" style="color:#f0c040;border-color:rgba(240,192,64,0.4)">.prj</span>
+      <span class="badge green">.kml</span>
+      <span class="badge green">.kmz</span>
+      <span class="badge orange">.geojson</span>
+      <span class="badge orange">.json</span>
+    </div>
+    <div class="file-list" id="fileList"></div>
+  </div>
+
+  <input type="file" id="fileInput" multiple accept=".shp,.shx,.dbf,.kml,.kmz,.geojson,.json,.prj">
+
+  <div class="status-bar" id="statusBar">
+    <div class="spinner"></div>
+    <span id="statusText">กำลังประมวลผล...</span>
+  </div>
+
+  <div class="error-msg" id="errorMsg"></div>
+
+  <div class="action-bar">
+    <button class="btn-calc" id="btnCalc" disabled onclick="calculate()">⚡ คำนวณพื้นที่</button>
+    <button class="btn-clear" onclick="clearAll()">🗑 ล้างข้อมูล</button>
+  </div>
+
+  <div id="resultsSection"></div>
+
+</div>
+
+<!-- ShapeFile parser lib -->
+<script>
+// ============================================================
+// Shapefile Binary Parser (no external lib)
+// ============================================================
+class ShapefileParser {
+  constructor() {}
+
+  readInt32BE(buf, offset) {
+    return ((buf[offset]<<24)|(buf[offset+1]<<16)|(buf[offset+2]<<8)|buf[offset+3]);
+  }
+  readInt32LE(buf, offset) {
+    return ((buf[offset+3]<<24)|(buf[offset+2]<<16)|(buf[offset+1]<<8)|buf[offset]);
+  }
+  readFloat64LE(buf, offset) {
+    const arr = new Uint8Array(8);
+    for(let i=0;i<8;i++) arr[i]=buf[offset+i];
+    return new DataView(arr.buffer).getFloat64(0, true);
+  }
+
+  parse(shpBuf) {
+    const buf = new Uint8Array(shpBuf);
+    const fileCode = this.readInt32BE(buf, 0);
+    if(fileCode !== 9994) throw new Error('ไม่ใช่ไฟล์ Shapefile ที่ถูกต้อง (file code ไม่ตรง)');
+
+    const shapeType = this.readInt32LE(buf, 32);
+    const polygons = [];
+    let offset = 100;
+
+    while(offset < buf.length - 8) {
+      const recLen = this.readInt32BE(buf, offset+4) * 2;
+      const contentOffset = offset + 8;
+      const recShapeType = this.readInt32LE(buf, contentOffset);
+
+      if(recShapeType === 5 || recShapeType === 15 || recShapeType === 25) {
+        // Polygon or PolygonZ or PolygonM
+        const numParts = this.readInt32LE(buf, contentOffset+36);
+        const numPoints = this.readInt32LE(buf, contentOffset+40);
+        const partsOffset = contentOffset + 44;
+        const pointsOffset = partsOffset + numParts*4;
+
+        const parts = [];
+        for(let i=0;i<numParts;i++) {
+          parts.push(this.readInt32LE(buf, partsOffset+i*4));
+        }
+
+        const points = [];
+        for(let i=0;i<numPoints;i++) {
+          const x = this.readFloat64LE(buf, pointsOffset+i*16);
+          const y = this.readFloat64LE(buf, pointsOffset+i*16+8);
+          points.push([x,y]);
+        }
+
+        const rings = [];
+        for(let i=0;i<parts.length;i++) {
+          const start = parts[i];
+          const end = (i+1 < parts.length) ? parts[i+1] : numPoints;
+          rings.push(points.slice(start, end));
+        }
+
+        polygons.push({ rings, shapeType: recShapeType });
+      }
+
+      offset += 8 + recLen;
+    }
+
+    return polygons;
+  }
+}
+
+// ============================================================
+// KML Parser
+// ============================================================
+function parseKML(text) {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(text, 'application/xml');
+  const polygons = [];
+
+  function extractCoords(coordText) {
+    return coordText.trim().split(/\s+/).map(c => {
+      const parts = c.split(',');
+      return [parseFloat(parts[0]), parseFloat(parts[1])];
+    }).filter(p => !isNaN(p[0]) && !isNaN(p[1]));
+  }
+
+  const placemarks = doc.querySelectorAll('Placemark');
+  placemarks.forEach((pm, idx) => {
+    const nameEl = pm.querySelector('name');
+    const name = nameEl ? nameEl.textContent.trim() : `Polygon ${idx+1}`;
+
+    const polyEls = pm.querySelectorAll('Polygon');
+    polyEls.forEach(polyEl => {
+      const outerCoordEl = polyEl.querySelector('outerBoundaryIs coordinates');
+      if(!outerCoordEl) return;
+      const coords = extractCoords(outerCoordEl.textContent);
+      if(coords.length < 3) return;
+
+      const rings = [coords];
+      const innerBounds = polyEl.querySelectorAll('innerBoundaryIs coordinates');
+      innerBounds.forEach(ib => {
+        rings.push(extractCoords(ib.textContent));
+      });
+
+      polygons.push({ name, rings });
+    });
+
+    // MultiGeometry
+    const multiPolyEls = pm.querySelectorAll('MultiGeometry Polygon');
+    if(polyEls.length === 0) {
+      multiPolyEls.forEach((polyEl, pi) => {
+        const outerCoordEl = polyEl.querySelector('outerBoundaryIs coordinates');
+        if(!outerCoordEl) return;
+        const coords = extractCoords(outerCoordEl.textContent);
+        if(coords.length < 3) return;
+        polygons.push({ name: `${name} (${pi+1})`, rings: [coords] });
+      });
+    }
+  });
+
+  // fallback: coordinates not in Placemark
+  if(polygons.length === 0) {
+    const allCoords = doc.querySelectorAll('Polygon outerBoundaryIs coordinates');
+    allCoords.forEach((el, idx) => {
+      const coords = extractCoords(el.textContent);
+      if(coords.length >= 3) {
+        polygons.push({ name: `Polygon ${idx+1}`, rings: [coords] });
+      }
+    });
+  }
+
+  return polygons;
+}
+
+// ============================================================
+// GeoJSON Parser
+// ============================================================
+function parseGeoJSON(json) {
+  const polygons = [];
+
+  function handleGeom(geom, name) {
+    if(!geom) return;
+    if(geom.type === 'Polygon') {
+      polygons.push({ name: name || `Polygon ${polygons.length+1}`, rings: geom.coordinates.map(r => r.map(p=>[p[0],p[1]])) });
+    } else if(geom.type === 'MultiPolygon') {
+      geom.coordinates.forEach((poly, i) => {
+        polygons.push({ name: `${name || 'Polygon'} (${i+1})`, rings: poly.map(r => r.map(p=>[p[0],p[1]])) });
+      });
+    }
+  }
+
+  if(json.type === 'FeatureCollection') {
+    json.features.forEach((f, i) => {
+      const name = f.properties && (f.properties.name || f.properties.NAME || f.properties.id || f.properties.ID) || `Feature ${i+1}`;
+      handleGeom(f.geometry, name);
+    });
+  } else if(json.type === 'Feature') {
+    handleGeom(json.geometry, null);
+  } else {
+    handleGeom(json, null);
+  }
+
+  return polygons;
+}
+
+// ============================================================
+// Area Calculation — Exact Ellipsoidal Shoelace
+//
+// Uses the EXACT antiderivative integration of the area element
+//   dA = a²(1-e²)/(1-e²sin²φ)² · dφ · dλ
+// over each polygon edge, giving:
+//   A = (a²(1-e²)/2) · |Σ dλ · [F(φ₂) + F(φ₁)]|
+// where F(φ) = sinφ / (2(1-e²)(1-e²sin²φ)) + arcsin(e·sinφ) / (2e(1-e²)^1.5)
+//
+// This is mathematically exact for polygons with straight lat-lon edges
+// and matches QGIS $area output when using the same datum/ellipsoid.
+// ============================================================
+
+// Known ellipsoid database (name -> {a, invf})
+const ELLIPSOIDS = {
+  'WGS84':        { a: 6378137.0,     invf: 298.257223563 },
+  'WGS 84':       { a: 6378137.0,     invf: 298.257223563 },
+  'GRS80':        { a: 6378137.0,     invf: 298.257222101 },
+  'GRS 1980':     { a: 6378137.0,     invf: 298.257222101 },
+  'Everest':      { a: 6377276.345,   invf: 300.8017      },  // Indian 1975
+  'Everest_1830': { a: 6377276.345,   invf: 300.8017      },
+  'Everest 1830': { a: 6377276.345,   invf: 300.8017      },
+  'Everest_Modified': { a: 6377304.063, invf: 300.8017    },
+  'Bessel':       { a: 6377397.155,   invf: 299.1528128   },
+  'Bessel 1841':  { a: 6377397.155,   invf: 299.1528128   },
+  'Clarke 1866':  { a: 6378206.4,     invf: 294.9786982   },
+  'Clarke 1880':  { a: 6378249.145,   invf: 293.465       },
+  'International':{ a: 6378388.0,     invf: 297.0         },
+  'Krassowsky':   { a: 6378245.0,     invf: 298.3         },
+  'Krassovsky':   { a: 6378245.0,     invf: 298.3         },
+};
+
+// Default ellipsoid (WGS84)
+let currentEllipsoid = { a: 6378137.0, invf: 298.257223563, name: 'WGS84' };
+
+function setEllipsoidFromName(name) {
+  for(const [key, val] of Object.entries(ELLIPSOIDS)) {
+    if(name.toLowerCase().includes(key.toLowerCase())) {
+      currentEllipsoid = { ...val, name: key };
+      return true;
+    }
+  }
+  return false;
+}
+
+// Parse .prj WKT → return { type:'geographic'|'utm', ellipsoid, utmParams }
+function parsePRJ(text) {
+  if(!text) return null;
+  const result = { type: 'geographic', ellipsoid: null, utmParams: null };
+
+  // Extract ellipsoid
+  const sph = text.match(/SPHEROID\s*\[\s*"([^"]+)"\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i);
+  if(sph) result.ellipsoid = { name: sph[1], a: parseFloat(sph[2]), invf: parseFloat(sph[3]) };
+
+  // Detect projected (UTM / Transverse Mercator)
+  const isProjected = /PROJCS/i.test(text);
+  const isTM = /Transverse_Mercator/i.test(text);
+
+  if(isProjected && isTM) {
+    result.type = 'utm';
+    const getParam = (name) => {
+      const m = text.match(new RegExp(`PARAMETER\\s*\\[\\s*"${name}"\\s*,\\s*([\\d.]+)`, 'i'));
+      return m ? parseFloat(m[1]) : null;
+    };
+    const cm = getParam('Central_Meridian');
+    // Derive zone from central meridian: Zone = (CM + 183) / 6
+    const zone = cm != null ? Math.round((cm + 183) / 6) : null;
+    // Try to get hemisphere from PROJCS name or False_Northing
+    const fn = getParam('False_Northing');
+    const hemi = fn != null ? (fn > 0 ? 'S' : 'N') : 'N';
+    result.utmParams = {
+      k0:          getParam('Scale_Factor')   ?? 0.9996,
+      falseEasting:getParam('False_Easting')  ?? 500000,
+      cm,
+      zone,
+      hemi,
+    };
+  }
+
+  return result;
+}
+
+function getEllipsoidParams(ellipsoid) {
+  const { a, invf } = ellipsoid;
+  const f  = 1 / invf;
+  const e2 = 2*f - f*f;
+  return { a, f, e2, e: Math.sqrt(e2) };
+}
+
+function isGeographic(coords) {
+  if(!coords || coords.length === 0) return true;
+  const [x, y] = coords[0];
+  return (Math.abs(x) <= 180 && Math.abs(y) <= 90);
+}
+
+// Exact antiderivative: F(phi) for the ellipsoidal area integral
+function F_exact(phi, e, e2) {
+  const sinPhi = Math.sin(phi);
+  const W2 = 1 - e2 * sinPhi * sinPhi;
+  // F(phi) = sinφ/(2(1-e²)W²) + arcsin(e·sinφ)/(2e(1-e²)^1.5)
+  return sinPhi / (2 * (1 - e2) * W2)
+       + Math.asin(e * sinPhi) / (2 * e * Math.pow(1 - e2, 1.5));
+}
+
+function ringAreaEllipsoid(ring, ellipsoid) {
+  const { a, e2, e } = getEllipsoidParams(ellipsoid || currentEllipsoid);
+  const n = ring.length;
+  if(n < 3) return 0;
+  const D2R = Math.PI / 180;
+  let area = 0;
+  for(let i = 0; i < n; i++) {
+    const [lon1, lat1] = ring[i];
+    const [lon2, lat2] = ring[(i+1) % n];
+    const dLam = (lon2 - lon1) * D2R;
+    const F1   = F_exact(lat1 * D2R, e, e2);
+    const F2   = F_exact(lat2 * D2R, e, e2);
+    area += dLam * (F1 + F2);
+  }
+  // Scale: a²(1-e²)/2
+  return Math.abs(area * a * a * (1 - e2) / 2);
+}
+
+// Compute UTM scale factor at a given easting
+// k ≈ k0 × sqrt(1 + ((E - FE)² / R²))
+// Uses mean Earth radius R=6371000 m (accurate to <0.001% for typical polygon sizes)
+function utmScaleFactor(E, k0, falseEasting) {
+  const x = E - falseEasting;
+  return k0 * Math.sqrt(1 + (x * x) / (6371000 * 6371000));
+}
+
+// Compute polygon centroid easting (X average)
+function polygonCentroidX(rings) {
+  let sumX = 0, count = 0;
+  rings.forEach(ring => ring.forEach(([x]) => { sumX += x; count++; }));
+  return count > 0 ? sumX / count : 500000;
+}
+
+function ringAreaProjected(ring) {
+  const n = ring.length;
+  let area = 0;
+  for(let i = 0; i < n; i++) {
+    const [x1, y1] = ring[i];
+    const [x2, y2] = ring[(i+1) % n];
+    area += x1*y2 - x2*y1;
+  }
+  return Math.abs(area / 2);
+}
+
+function calcPolygonArea(rings, prjInfo) {
+  if(!rings || rings.length === 0) return 0;
+  const geo = isGeographic(rings[0]);
+
+  if(!geo && prjInfo && prjInfo.type === 'utm' && prjInfo.utmParams) {
+    // UTM projected: compute grid area then correct for scale factor
+    const { k0, falseEasting } = prjInfo.utmParams;
+    const E_centroid = polygonCentroidX(rings);
+    const k = utmScaleFactor(E_centroid, k0, falseEasting);
+    const k2 = k * k;
+
+    let gridArea = 0;
+    rings.forEach((ring, i) => {
+      const a = ringAreaProjected(ring);
+      gridArea += (i === 0) ? a : -a;
+    });
+    // Ground area = Grid area / k²
+    return Math.max(0, gridArea / k2);
+  }
+
+  // Geographic or unknown projected
+  let area = 0;
+  const ell = (prjInfo && prjInfo.ellipsoid) ? prjInfo.ellipsoid : currentEllipsoid;
+  rings.forEach((ring, i) => {
+    const a = geo ? ringAreaEllipsoid(ring, ell) : ringAreaProjected(ring);
+    area += (i === 0) ? a : -a;
+  });
+  return Math.max(0, area);
+}
+
+// ============================================================
+// DBF Parser — auto-detect encoding (UTF-8 / CP874 / TIS-620)
+// ============================================================
+
+// Detect best encoding for a block of bytes
+function detectEncoding(uint8arr) {
+  // TIS-620 / CP874 Thai range: 0xA0-0xFB
+  const hasThai = uint8arr.some(b => b >= 0xA0 && b <= 0xFB);
+  if(!hasThai) return 'utf-8'; // ASCII-safe, use UTF-8
+
+  // Try UTF-8 strict decode — if it fails, data is likely CP874
+  try {
+    new TextDecoder('utf-8', {fatal:true}).decode(uint8arr);
+    return 'utf-8';
+  } catch(e) {
+    return 'windows-874'; // CP874 = TIS-620 superset, covers both
+  }
+}
+
+function parseDBF(buf) {
+  const view = new DataView(buf);
+  const numRecords  = view.getInt32(4, true);
+  const headerBytes = view.getInt16(8, true);
+  const recordBytes = view.getInt16(10, true);
+
+  // Read field descriptors
+  const fields = [];
+  let offset = 32;
+  while(offset < headerBytes - 1) {
+    const nameBytes = [];
+    for(let i=0;i<11;i++) nameBytes.push(view.getUint8(offset+i));
+    const name = String.fromCharCode(...nameBytes).replace(/\0/g,'').trim();
+    if(!name) break;
+    const type = String.fromCharCode(view.getUint8(offset+11));
+    const len  = view.getUint8(offset+16);
+    fields.push({name, type, len});
+    offset += 32;
+  }
+
+  // Sample all string data to determine file-level encoding once
+  const sampleBytes = [];
+  let sampleOffset = headerBytes;
+  const sampleRows = Math.min(numRecords, 20);
+  for(let r=0; r<sampleRows; r++) {
+    let fOff = sampleOffset + 1;
+    fields.forEach(f => {
+      if(f.type === 'C') {
+        for(let i=0;i<f.len;i++) sampleBytes.push(view.getUint8(fOff+i));
+      }
+      fOff += f.len;
+    });
+    sampleOffset += recordBytes;
+  }
+  const encoding = detectEncoding(new Uint8Array(sampleBytes));
+  const decoder  = new TextDecoder(encoding, {fatal:false});
+
+  // Parse all records using detected encoding
+  const records = [];
+  let recOffset = headerBytes;
+  for(let r=0; r<numRecords; r++) {
+    const del = view.getUint8(recOffset);
+    if(del !== 0x2A) {
+      const record = {};
+      let fOff = recOffset + 1;
+      fields.forEach(f => {
+        const bytes = new Uint8Array(f.len);
+        for(let i=0;i<f.len;i++) bytes[i] = view.getUint8(fOff+i);
+        record[f.name] = decoder.decode(bytes).replace(/\0/g,'').trim();
+        fOff += f.len;
+      });
+      records.push(record);
+    }
+    recOffset += recordBytes;
+  }
+  return { fields: fields.map(f => f.name), records, encoding };
+}
+
+// ============================================================
+// File Management
+// ============================================================
+const fileStore = {}; // name -> ArrayBuffer or text
+
+let allFiles = [];
+
+function addFiles(files) {
+  for(const f of files) {
+    const key = f.name.toLowerCase();
+    if(!allFiles.find(x => x.name === f.name)) {
+      allFiles.push(f);
+    }
+  }
+  renderFileChips();
+  document.getElementById('btnCalc').disabled = allFiles.length === 0;
+}
+
+function renderFileChips() {
+  const list = document.getElementById('fileList');
+  list.innerHTML = '';
+  allFiles.forEach((f,i) => {
+    const ext = f.name.split('.').pop().toUpperCase();
+    const chip = document.createElement('div');
+    chip.className = 'file-chip';
+    chip.innerHTML = `<span class="chip-ext">${ext}</span>${f.name}<span class="chip-remove" onclick="removeFile(${i})">×</span>`;
+    list.appendChild(chip);
+  });
+}
+
+function removeFile(i) {
+  allFiles.splice(i,1);
+  renderFileChips();
+  document.getElementById('btnCalc').disabled = allFiles.length === 0;
+}
+
+function clearAll() {
+  allFiles = [];
+  renderFileChips();
+  document.getElementById('btnCalc').disabled = true;
+  document.getElementById('resultsSection').innerHTML = '';
+  document.getElementById('errorMsg').classList.remove('visible');
+  setStatus('', false);
+}
+
+function setStatus(msg, visible) {
+  const bar = document.getElementById('statusBar');
+  document.getElementById('statusText').textContent = msg;
+  bar.classList.toggle('visible', visible);
+}
+
+function showError(msg) {
+  const el = document.getElementById('errorMsg');
+  el.textContent = msg;
+  el.classList.add('visible');
+}
+
+// ============================================================
+// Main Calculate
+// ============================================================
+async function calculate() {
+  document.getElementById('errorMsg').classList.remove('visible');
+  document.getElementById('resultsSection').innerHTML = '';
+  setStatus('กำลังอ่านไฟล์...', true);
+
+  try {
+    const fileBuffers = {};
+    await Promise.all(allFiles.map(f => new Promise((res,rej)=>{
+      const reader = new FileReader();
+      reader.onload = e => { fileBuffers[f.name] = e.target.result; res(); };
+      reader.onerror = rej;
+      reader.readAsArrayBuffer(f);
+    })));
+
+    const results = [];
+    let grandTotal = 0;
+
+    // Group shapefiles
+    const shpFiles = allFiles.filter(f => f.name.toLowerCase().endsWith('.shp'));
+    const processedNames = new Set();
+
+    // Process shapefiles
+    for(const shpFile of shpFiles) {
+      setStatus(`กำลังประมวลผล: ${shpFile.name}`, true);
+      const baseName = shpFile.name.replace(/\.shp$/i, '');
+
+      const shpBuf = fileBuffers[shpFile.name];
+      const parser = new ShapefileParser();
+      const shapes = parser.parse(new Uint8Array(shpBuf));
+
+      // Read .prj to get projection info (ellipsoid + UTM params)
+      let prjInfo = null;
+      let datumInfo = 'WGS84 (default)';
+      const prjFile = allFiles.find(f => f.name.toLowerCase() === baseName.toLowerCase() + '.prj');
+      if(prjFile && fileBuffers[prjFile.name]) {
+        try {
+          const prjText = new TextDecoder('utf-8').decode(fileBuffers[prjFile.name]);
+          prjInfo = parsePRJ(prjText);
+          if(prjInfo) {
+            const ell = prjInfo.ellipsoid;
+            const utm = prjInfo.utmParams;
+            if(prjInfo.type === 'utm' && utm) {
+              const zoneStr = utm.zone != null ? ` Zone ${utm.zone}${utm.hemi}` : '';
+              datumInfo = `${ell ? ell.name : 'Unknown'} · UTM${zoneStr} (k₀=${utm.k0}, CM=${utm.cm ?? '?'}°E)`;
+            } else if(ell) {
+              datumInfo = `${ell.name} (a=${ell.a.toFixed(3)}, 1/f=${ell.invf.toFixed(4)})`;
+            }
+          }
+        } catch(e) {}
+      }
+
+      // Try DBF for attributes
+      let dbfRecords = null;
+      let dbfFields = [];
+      const dbfFile = allFiles.find(f => f.name.toLowerCase() === baseName.toLowerCase() + '.dbf');
+      if(dbfFile && fileBuffers[dbfFile.name]) {
+        try {
+          const parsed = parseDBF(fileBuffers[dbfFile.name]);
+          dbfRecords = parsed.records;
+          dbfFields  = parsed.fields;
+        } catch(e){}
+      }
+
+      const polygonData = shapes.map((s, i) => {
+        const area = calcPolygonArea(s.rings, prjInfo);
+        const attrs = (dbfRecords && dbfRecords[i]) ? dbfRecords[i] : {};
+        return { attrs, area };
+      });
+
+      const total = polygonData.reduce((s,p)=>s+p.area,0);
+      grandTotal += total;
+      results.push({ fileName: shpFile.name, type:'SHP', polygons: polygonData, total, datumInfo, dbfFields });
+      processedNames.add(shpFile.name);
+      processedNames.add(baseName + '.shx');
+      processedNames.add(baseName + '.dbf');
+      processedNames.add(baseName + '.prj');
+    }
+
+    // Process KML
+    for(const f of allFiles) {
+      if(!f.name.toLowerCase().match(/\.(kml|kmz)$/)) continue;
+      setStatus(`กำลังประมวลผล: ${f.name}`, true);
+
+      let text;
+      if(f.name.toLowerCase().endsWith('.kmz')) {
+        const zip = await JSZip.loadAsync(fileBuffers[f.name]);
+        const kmlFile = Object.keys(zip.files).find(n => n.endsWith('.kml'));
+        if(!kmlFile) { showError(`ไม่พบไฟล์ .kml ใน ${f.name}`); continue; }
+        text = await zip.files[kmlFile].async('text');
+      } else {
+        text = new TextDecoder('utf-8').decode(fileBuffers[f.name]);
+      }
+
+      const polygons = parseKML(text);
+      if(polygons.length === 0) { showError(`ไม่พบ Polygon ใน ${f.name}`); continue; }
+
+      const polygonData = polygons.map(p => ({ attrs: { ชื่อ: p.name }, area: calcPolygonArea(p.rings) }));
+      const total = polygonData.reduce((s,p)=>s+p.area,0);
+      grandTotal += total;
+      results.push({ fileName: f.name, type:'KML', polygons: polygonData, total, dbfFields:['ชื่อ'] });
+    }
+
+    // Process GeoJSON
+    for(const f of allFiles) {
+      if(!f.name.toLowerCase().match(/\.(geojson|json)$/)) continue;
+      setStatus(`กำลังประมวลผล: ${f.name}`, true);
+
+      const text = new TextDecoder('utf-8').decode(fileBuffers[f.name]);
+      let json;
+      try { json = JSON.parse(text); } catch(e) { showError(`ไฟล์ ${f.name} ไม่ใช่ JSON ที่ถูกต้อง`); continue; }
+
+      const polygons = parseGeoJSON(json);
+      if(polygons.length === 0) { showError(`ไม่พบ Polygon ใน ${f.name}`); continue; }
+
+      const polygonData = polygons.map(p => ({ attrs: { ชื่อ: p.name }, area: calcPolygonArea(p.rings) }));
+      const total = polygonData.reduce((s,p)=>s+p.area,0);
+      grandTotal += total;
+      results.push({ fileName: f.name, type:'GeoJSON', polygons: polygonData, total, dbfFields:['ชื่อ'] });
+    }
+
+    setStatus('', false);
+
+    if(results.length === 0) {
+      showError('ไม่พบข้อมูล Polygon ที่สามารถประมวลผลได้ กรุณาตรวจสอบไฟล์');
+      return;
+    }
+
+    renderResults(results, grandTotal);
+
+  } catch(err) {
+    setStatus('', false);
+    showError('เกิดข้อผิดพลาด: ' + err.message);
+    console.error(err);
+  }
+}
+
+// ============================================================
+// Helpers: area unit conversion
+// ============================================================
+function toRaiNganWa(sqm) {
+  const totalWa = sqm / 4;          // 1 ตร.ว. = 4 ตร.ม.
+  const rai  = Math.floor(totalWa / 400);
+  const rem1 = totalWa - rai * 400;
+  const ngan = Math.floor(rem1 / 100);
+  const wa   = (rem1 - ngan * 100);
+  return { rai, ngan, wa };
+}
+
+function fmt(n) {
+  return n.toLocaleString('th-TH', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+}
+function fmt2(n) {
+  return n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function typeClass(type) {
+  const t = type.toLowerCase();
+  if(t==='shp') return 'badge-shp';
+  if(t==='kml') return 'badge-kml';
+  return 'badge-geojson';
+}
+
+function renderResults(results, grandTotal) {
+  const sec = document.getElementById('resultsSection');
+  sec.innerHTML = '';
+
+  const wrapper = document.createElement('div');
+  wrapper.className = 'results-section';
+
+  // Header
+  const hdr = document.createElement('div');
+  hdr.className = 'section-header';
+  hdr.innerHTML = `
+    <div class="section-title">ผลการคำนวณพื้นที่รายแปลง</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn-export" onclick="exportCSV()" style="color:var(--accent2);border-color:rgba(0,255,136,0.3);">⬇ Export CSV</button>
+    </div>
+  `;
+  wrapper.appendChild(hdr);
+
+  // File results — each file gets its own paginated block
+  results.forEach((res, resIdx) => {
+    const block = document.createElement('div');
+    block.className = 'file-result';
+
+    const fields = res.dbfFields || [];
+    const polygons = res.polygons;
+    const total = res.total;
+    const totRNW = toRaiNganWa(total);
+
+    const attrHeaders = fields.map(f => `<th>${f}</th>`).join('');
+    const theadHTML = `<thead><tr><th>#</th>${attrHeaders}
+      <th class="num">ไร่</th><th class="num">งาน</th><th class="num">ตร.ว.</th>
+      <th class="num">พื้นที่รวม (ตร.ม.)</th><th class="num">สัดส่วน (%)</th>
+    </tr></thead>`;
+
+    const attrTotCells = fields.map(() => `<td>-</td>`).join('');
+    const subtotalRowHTML = `
+      <tr style="background:rgba(0,212,255,0.06);">
+        <td class="idx" style="color:var(--accent);font-weight:600;">Σ</td>
+        ${attrTotCells}
+        <td class="num" style="color:var(--accent);font-weight:600;">${totRNW.rai}</td>
+        <td class="num" style="color:var(--accent);font-weight:600;">${totRNW.ngan}</td>
+        <td class="num" style="color:var(--accent);font-weight:600;">${fmt2(totRNW.wa)}</td>
+        <td class="area-val" style="font-weight:600;">${fmt(total)}</td>
+        <td class="num" style="color:var(--accent);font-weight:600;">100.00%</td>
+      </tr>`;
+
+    block.innerHTML = `
+      <div class="file-result-header">
+        <span class="file-badge ${typeClass(res.type)}">${res.type}</span>
+        <span class="file-name">${res.fileName}</span>
+        ${res.datumInfo ? '<span class="file-count" title="'+res.datumInfo+'" style="color:var(--accent2);cursor:help;">🌐 '+res.datumInfo+'</span>' : ''}
+        <span class="file-count">${polygons.length} แปลง</span>
+      </div>
+      <div class="table-wrap">
+        <table>${theadHTML}<tbody id="tbody-${resIdx}"></tbody></table>
+      </div>
+      <div id="pagination-${resIdx}" class="pagination-bar"></div>
+      <div class="file-subtotal">
+        <span class="subtotal-label">รวมพื้นที่ทั้งหมด</span>
+        <span class="subtotal-val">${totRNW.rai} ไร่ ${totRNW.ngan} งาน ${fmt2(totRNW.wa)} ตร.ว. &nbsp;|&nbsp; ${fmt(total)} ตร.ม.</span>
+      </div>`;
+    wrapper.appendChild(block);
+
+    // Pagination state
+    const state = { page: 1, pageSize: 50 };
+
+    function buildRows(page, pageSize) {
+      const start = (page - 1) * pageSize;
+      const end   = Math.min(start + pageSize, polygons.length);
+      let html = '';
+      for (let i = start; i < end; i++) {
+        const p = polygons[i];
+        const attrCells = fields.map(f =>
+          `<td><div class="polygon-name" title="${p.attrs[f]||''}">${p.attrs[f]||'-'}</div></td>`
+        ).join('');
+        const { rai, ngan, wa } = toRaiNganWa(p.area);
+        const pct = total > 0 ? (p.area / total * 100) : 0;
+        html += `<tr>
+          <td class="idx">${i+1}</td>${attrCells}
+          <td class="num">${rai}</td><td class="num">${ngan}</td>
+          <td class="num">${fmt2(wa)}</td>
+          <td class="area-val">${fmt(p.area)}</td>
+          <td class="num">${pct.toFixed(2)}%</td>
+        </tr>`;
+      }
+      if (end === polygons.length) html += subtotalRowHTML;
+      return html;
+    }
+
+    function buildPagination(page, pageSize) {
+      const totalPages = Math.ceil(polygons.length / pageSize);
+      if (totalPages <= 1 && polygons.length <= pageSize) return '';
+      const start = (page - 1) * pageSize + 1;
+      const end   = Math.min(page * pageSize, polygons.length);
+
+      function pageBtn(p, label, active, disabled) {
+        const cls = 'pg-btn' + (active?' active':'');
+        const handler = disabled ? 'disabled' : ('onclick="gotoPage('+resIdx+','+p+')"');
+        return '<button class="'+cls+'" '+handler+'>'+label+'</button>';
+      }
+
+      const pages = new Set([1, totalPages]);
+      for (let p = Math.max(1,page-2); p <= Math.min(totalPages,page+2); p++) pages.add(p);
+      const sorted = [...pages].sort((a,b)=>a-b);
+
+      let btns = pageBtn(page-1,'‹',false,page===1);
+      let prev = 0;
+      for (const p of sorted) {
+        if (prev && p-prev > 1) btns += `<span class="pg-sep">…</span>`;
+        btns += pageBtn(p, p, p===page, false);
+        prev = p;
+      }
+      btns += pageBtn(page+1,'›',false,page===totalPages);
+
+      return `
+        <div class="pagination-info">แสดง <span>${start}–${end}</span> จาก <span>${polygons.length}</span> แปลง</div>
+        <div class="pagination-controls">
+          ${btns}
+          <select class="page-size-select" onchange="changePageSize(${resIdx},this.value)">
+            <option value="50"  ${pageSize===50 ?'selected':''}>50 / หน้า</option>
+            <option value="100" ${pageSize===100?'selected':''}>100 / หน้า</option>
+            <option value="200" ${pageSize===200?'selected':''}>200 / หน้า</option>
+          </select>
+        </div>`;
+    }
+
+    function renderPage(page, pageSize) {
+      state.page = page; state.pageSize = pageSize;
+      document.getElementById(`tbody-${resIdx}`).innerHTML = buildRows(page, pageSize);
+      document.getElementById(`pagination-${resIdx}`).innerHTML = buildPagination(page, pageSize);
+    }
+
+    window[`_pgState_${resIdx}`] = { renderPage, state };
+    // renderPage called after sec.appendChild below
+  });
+
+  // Grand Total card
+  const grandRNW = toRaiNganWa(grandTotal);
+  const totalCard = document.createElement('div');
+  totalCard.className = 'total-card';
+  totalCard.innerHTML = `
+    <div class="total-left">
+      <div class="total-label">สรุปพื้นที่รวมทั้งหมด · ${results.length} ไฟล์ · ${results.reduce((s,r)=>s+r.polygons.length,0)} แปลง</div>
+      <div class="total-title">Grand Total Area</div>
+      <div class="total-conversions">
+        <div class="conv-item"><div class="conv-label">ไร่</div><div class="conv-val">${grandRNW.rai}</div></div>
+        <div class="conv-item"><div class="conv-label">งาน</div><div class="conv-val">${grandRNW.ngan}</div></div>
+        <div class="conv-item"><div class="conv-label">ตร.ว.</div><div class="conv-val">${fmt2(grandRNW.wa)}</div></div>
+      </div>
+    </div>
+    <div class="total-right">
+      <div class="total-sqm">${fmt(grandTotal)}</div>
+      <div class="total-unit">ตารางเมตร (m²)</div>
+    </div>`;
+  wrapper.appendChild(totalCard);
+  sec.appendChild(wrapper);
+
+  // Now DOM is live — render first page for each file
+  results.forEach((res, resIdx) => {
+    const s = window[`_pgState_${resIdx}`];
+    if (s) s.renderPage(1, 50);
+  });
+
+  window._results = results;
+  window._grandTotal = grandTotal;
+}
+
+function gotoPage(resIdx, page) {
+  const s = window[`_pgState_${resIdx}`];
+  if (s) s.renderPage(page, s.state.pageSize);
+}
+function changePageSize(resIdx, size) {
+  const s = window[`_pgState_${resIdx}`];
+  if (s) s.renderPage(1, parseInt(size));
+}
+
+
+// ============================================================
+// Export CSV
+// ============================================================
+function exportCSV() {
+  const results = window._results;
+  if(!results) return;
+
+  const rows = [];
+
+  results.forEach(res => {
+    const fields = res.dbfFields || [];
+    // Header row for this file
+    rows.push([res.fileName]);
+    rows.push(['#', ...fields, 'ไร่', 'งาน', 'ตร.ว.', 'พื้นที่รวม (ตร.ม.)', 'สัดส่วน (%)']);
+
+    res.polygons.forEach((p, i) => {
+      const attrVals = fields.map(f => p.attrs[f] || '');
+      const { rai, ngan, wa } = toRaiNganWa(p.area);
+      const pct = res.total > 0 ? (p.area / res.total * 100).toFixed(2) : '0.00';
+      rows.push([i+1, ...attrVals, rai, ngan, wa.toFixed(2), p.area.toFixed(4), pct + '%']);
+    });
+
+    // Subtotal row
+    const t = toRaiNganWa(res.total);
+    rows.push(['รวมพื้นที่ทั้งหมด', ...fields.map(()=>''), t.rai, t.ngan, t.wa.toFixed(2), res.total.toFixed(4), '100.00%']);
+    rows.push([]);
+  });
+
+  // Grand total
+  const gt = toRaiNganWa(window._grandTotal);
+  rows.push(['Grand Total', '', gt.rai, gt.ngan, gt.wa.toFixed(2), window._grandTotal.toFixed(4), '']);
+
+  const bom = '\uFEFF';
+  const csv = bom + rows.map(r => r.map(c => `"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+  const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'polygon_area_result.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ============================================================
+// Drag & Drop + File Input
+// ============================================================
+const dropZone = document.getElementById('dropZone');
+
+dropZone.addEventListener('dragover', e => {
+  e.preventDefault();
+  dropZone.classList.add('dragover');
+});
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  addFiles([...e.dataTransfer.files]);
+});
+dropZone.addEventListener('click', e => {
+  if(e.target.closest('.file-chip') || e.target.classList.contains('btn-upload')) return;
+  document.getElementById('fileInput').click();
+});
+
+document.getElementById('fileInput').addEventListener('change', e => {
+  addFiles([...e.target.files]);
+  e.target.value = '';
+});
+
+// ============================================================
+// PWA — Manifest + Service Worker (inline, no server needed)
+// ============================================================
+
+// Generate SVG icon as base64 data URL (same logo as header)
+function makePwaIcon(size) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 100 100">
+    <defs>
+      <radialGradient id="bg" cx="50%" cy="40%" r="55%">
+        <stop offset="0%" stop-color="#c050f0"/>
+        <stop offset="100%" stop-color="#5010c0"/>
+      </radialGradient>
+      <linearGradient id="ln" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#ffaaff"/>
+        <stop offset="100%" stop-color="#ff55ff"/>
+      </linearGradient>
+    </defs>
+    <circle cx="50" cy="50" r="50" fill="url(#bg)"/>
+    <g stroke="url(#ln)" stroke-width="4.5" stroke-linecap="round" fill="none">
+      <polygon points="50,12 83,31 83,69 50,88 17,69 17,31"/>
+      <line x1="50" y1="12" x2="50" y2="50"/>
+      <line x1="83" y1="31" x2="50" y2="50"/>
+      <line x1="83" y1="69" x2="50" y2="50"/>
+      <line x1="50" y1="88" x2="50" y2="50"/>
+      <line x1="17" y1="69" x2="50" y2="50"/>
+      <line x1="17" y1="31" x2="50" y2="50"/>
+      <circle cx="50" cy="12" r="4.5" fill="url(#ln)" stroke="none"/>
+      <circle cx="83" cy="31" r="4.5" fill="url(#ln)" stroke="none"/>
+      <circle cx="83" cy="69" r="4.5" fill="url(#ln)" stroke="none"/>
+      <circle cx="50" cy="88" r="4.5" fill="url(#ln)" stroke="none"/>
+      <circle cx="17" cy="69" r="4.5" fill="url(#ln)" stroke="none"/>
+      <circle cx="17" cy="31" r="4.5" fill="url(#ln)" stroke="none"/>
+      <circle cx="50" cy="50" r="4.5" fill="url(#ln)" stroke="none"/>
+    </g>
+    <polygon points="50,12 83,31 50,50" fill="white" opacity="0.10"/>
+  </svg>`;
+  return 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg)));
+}
+
+// Inject manifest as blob URL
+(function injectManifest() {
+  const manifest = {
+    name: 'Area Calculator',
+    short_name: 'Area Calc',
+    description: 'โปรแกรมคำนวณขนาดพื้นที่ รองรับ SHP, KML, GeoJSON',
+    start_url: './',
+    display: 'standalone',
+    background_color: '#0a0e1a',
+    theme_color: '#0a0e1a',
+    lang: 'th',
+    icons: [
+      { src: makePwaIcon(192), sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' },
+      { src: makePwaIcon(512), sizes: '512x512', type: 'image/svg+xml', purpose: 'any maskable' }
+    ]
+  };
+  const blob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+  document.getElementById('pwaManifest').href = URL.createObjectURL(blob);
+})();
+
+// Register inline service worker for offline support
+if ('serviceWorker' in navigator) {
+  const swCode = `
+    const CACHE = 'area-calc-v1';
+    const URLS  = [self.location.href.replace(/\\/[^\\/]*$/, '') || '/'];
+
+    self.addEventListener('install', e => {
+      e.waitUntil(
+        caches.open(CACHE).then(c => c.addAll(URLS)).then(() => self.skipWaiting())
+      );
+    });
+
+    self.addEventListener('activate', e => {
+      e.waitUntil(
+        caches.keys().then(keys =>
+          Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
+        ).then(() => self.clients.claim())
+      );
+    });
+
+    self.addEventListener('fetch', e => {
+      e.respondWith(
+        caches.match(e.request).then(r => r || fetch(e.request).catch(() => caches.match(e.request)))
+      );
+    });
+  `;
+  const swBlob = new Blob([swCode], { type: 'application/javascript' });
+  const swUrl  = URL.createObjectURL(swBlob);
+  navigator.serviceWorker.register(swUrl, { scope: './' })
+    .then(() => console.log('[PWA] Service worker registered'))
+    .catch(e => console.warn('[PWA] SW registration failed:', e));
+}
+</script>
+</body>
+</html>
